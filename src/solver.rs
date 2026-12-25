@@ -529,14 +529,25 @@ impl<F: ArkPrimeField> CoralStepCircuit<F> {
         empty
     }
 
-    pub fn init_set(&mut self, g: &GrammarGraph) -> (MemBuilder<F>, Vec<Vec<F>>, Vec<Vec<F>>) {
-        let mut mem_builder = MemBuilder::new(vec![
+    pub fn init_set(
+        &mut self,
+        g: &GrammarGraph,
+        next_mem_tags: Option<Vec<MemType>>,
+    ) -> (MemBuilder<F>, MemBuilder<F>, Vec<Vec<F>>, Vec<Vec<F>>) {
+        let mut mem_tags = vec![
             MemType::PrivROM(self.tree_ram_tag, 5),
             MemType::PubROM(self.rule_ram_tag, self.rule_size + 2),
             MemType::PubROM(self.np_ram_tag, self.np_size),
             MemType::Stack(self.rule_stack_tag, 2),
             MemType::Stack(self.trans_stack_tag, 2),
-        ]);
+        ];
+
+        let mut mem_builder = MemBuilder::new(mem_tags.clone());
+        match next_mem_tags {
+            Some(m) => mem_tags.extend(m),
+            None => {}
+        };
+        let mut extractable_mem_builder = MemBuilder::new(mem_tags);
 
         let np_vector = make_np_vector(g);
 
@@ -566,22 +577,31 @@ impl<F: ArkPrimeField> CoralStepCircuit<F> {
             );
         }
 
-        (mem_builder, np_vector, rule_vector)
+        (mem_builder, extractable_mem_builder, np_vector, rule_vector)
     }
 
     pub fn solve(
         &mut self,
         g: &GrammarGraph,
         r0_consts: ROConstants<E1>,
-        next_mem_builder: Option<&mut MemBuilder<F>>,
-    ) -> Result<(Vec<Vec<N1>>, Vec<Vec<N1>>, CoralStepCircuit<F>), SynthesisError> {
+        next_proof_mem_types: Option<Vec<MemType>>,
+    ) -> Result<
+        (
+            Vec<Vec<N1>>,
+            Vec<Vec<N1>>,
+            CoralStepCircuit<F>,
+            MemBuilder<F>,
+        ),
+        SynthesisError,
+    > {
         #[cfg(feature = "metrics")]
         {
             log::tic(Component::Solver, "e2e_solving");
             log::tic(Component::Solver, "wit_solving");
         }
 
-        let (mut mem_builder, np_vec, rule_vec) = self.init_set(g);
+        let (mut mem_builder, mut extracted_mem_builder, np_vec, rule_vec) =
+            self.init_set(g, next_proof_mem_types);
 
         let converted_np_map = converted_np_map(g, self.np_size);
 
@@ -839,10 +859,7 @@ impl<F: ArkPrimeField> CoralStepCircuit<F> {
         log::tic(Component::Solver, "ic");
 
         // extract new cmt
-        match next_mem_builder {
-            Some(mb) => mem_builder.extract(mb),
-            None => {}
-        }
+        mem_builder.extract(&mut extracted_mem_builder);
 
         let (blinds, ram_hints, ram_batch_size, rm) = mem_builder.new_running_mem(
             r0_consts,
@@ -873,6 +890,6 @@ impl<F: ArkPrimeField> CoralStepCircuit<F> {
 
         let empty = self.clone().make_emtpy();
 
-        Ok((blinds, ram_hints, empty))
+        Ok((blinds, ram_hints, empty, extracted_mem_builder))
     }
 }

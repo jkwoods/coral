@@ -15,7 +15,10 @@ use nova_snark::{
 use rand::rngs::OsRng;
 use segmented_circuit_memory::{
     bellpepper::FCircuit,
-    memory::nebula::{Extractable, MemBuilder},
+    memory::{
+        mem_type::MemType,
+        nebula::{Extractable, MemBuilder},
+    },
 };
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
@@ -101,13 +104,14 @@ pub fn setup<ArkF: ArkPrimeField>(
     grammar_graph: &GrammarGraph,
     batch_size: usize,
     doc_blind: ArkF,
-    next_mem_builder: Option<&mut MemBuilder<ArkF>>,
+    next_mem_tags: Option<Vec<MemType>>,
 ) -> Result<
     (
         ProverInfo,
         CoralStepCircuit<ArkF>,
         CoralStepCircuit<ArkF>,
         PublicParams<E1, E2, C1>,
+        MemBuilder<ArkF>,
     ),
     SynthesisError,
 > {
@@ -115,8 +119,8 @@ pub fn setup<ArkF: ArkPrimeField>(
 
     let r0_consts = ROConstants::<E1>::default();
 
-    let (ic_blinds, ram_hints, mut empty) =
-        base.solve(grammar_graph, r0_consts, next_mem_builder)?;
+    let (ic_blinds, ram_hints, mut empty, extracted_mem_builder) =
+        base.solve(grammar_graph, r0_consts, next_mem_tags)?;
 
     #[cfg(feature = "metrics")]
     log::tic(Component::Generator, "nova_pp_gen_p");
@@ -147,7 +151,7 @@ pub fn setup<ArkF: ArkPrimeField>(
         random_layer,
     };
 
-    Ok((p_i, base, empty, pp))
+    Ok((p_i, base, empty, pp, extracted_mem_builder))
 }
 
 type Constraint<F> = (
